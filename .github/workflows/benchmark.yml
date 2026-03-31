@@ -1,0 +1,66 @@
+name: RAG Observability — Benchmark Gate
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+
+jobs:
+  benchmark:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Set up Python 3.11
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+          cache: pip
+
+      - name: Install dependencies
+        run: pip install -r requirements.txt
+
+      - name: Create .env from secrets
+        run: |
+          cat > .env << EOF
+          ANTHROPIC_API_KEY=${{ secrets.ANTHROPIC_API_KEY }}
+          NEO4J_URI=${{ secrets.NEO4J_URI }}
+          NEO4J_USERNAME=neo4j
+          NEO4J_PASSWORD=${{ secrets.NEO4J_PASSWORD }}
+          NEO4J_DATABASE=neo4j
+          EMBEDDING_PROVIDER=huggingface
+          EMBEDDING_MODEL=sentence-transformers/all-MiniLM-L6-v2
+          CLAUDE_MODEL=claude-haiku-4-5-20251001
+          MAX_TOKENS=1024
+          TEMPERATURE=0.0
+          RETRIEVER_TOP_K=20
+          RERANKER_TOP_K=5
+          BM25_WEIGHT=0.4
+          VECTOR_WEIGHT=0.6
+          BENCHMARK_P95_THRESHOLD_MS=3000
+          BENCHMARK_QUALITY_THRESHOLD=3.5
+          LANGFUSE_PUBLIC_KEY=${{ secrets.LANGFUSE_PUBLIC_KEY }}
+          LANGFUSE_SECRET_KEY=${{ secrets.LANGFUSE_SECRET_KEY }}
+          LANGFUSE_HOST=${{ secrets.LANGFUSE_HOST }}
+          EOF
+
+      - name: Ingest documents
+        run: python -m app.ingestion.ingest --docs-dir data/documents
+
+      - name: Run RAGAS evaluation (Project 1 gate)
+        run: python -m app.evaluation.run_eval --golden-set eval/golden_set/questions.json
+
+      - name: Run latency + quality benchmark (Project 2 gate)
+        run: python scripts/benchmark.py
+
+      - name: Upload benchmark results
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: benchmark-results
+          path: eval/results/
+          retention-days: 30
